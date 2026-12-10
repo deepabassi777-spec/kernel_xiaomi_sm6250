@@ -18,17 +18,60 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      - name: Build Kernel with dabao1955 Action
-        uses: dabao1955/kernel_build_action@main
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lz4 python3 python-is-python3 unzip wget zip zstd
+
+      - name: Download AOSP Clang and GCC Toolchains
+        run: |
+          mkdir -p $HOME/toolchains/clang $HOME/toolchains/gcc64 $HOME/toolchains/gcc32
+          wget -q https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android12-release/clang-r416183b.tar.gz -O clang.tar.gz
+          tar -xzf clang.tar.gz -C $HOME/toolchains/clang
+          rm clang.tar.gz
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git $HOME/toolchains/gcc64
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git $HOME/toolchains/gcc32
+
+      - name: Compile Kernel
+        run: |
+          export PATH="$HOME/toolchains/clang/bin:$HOME/toolchains/gcc64/bin:$HOME/toolchains/gcc32/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export KBUILD_BUILD_USER="manjinder"
+          export KBUILD_BUILD_HOST="github-actions"
+
+          make O=out ARCH=arm64 vendor/xiaomi/miatoll_defconfig
+
+          make -j$(nproc --all) O=out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip
+
+      - name: Package AnyKernel3 Zip
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          sed -i 's/device.name1=maguro/device.name1=excalibur/g' AnyKernel3/anykernel.sh
+          sed -i 's/device.name2=toro/device.name2=curtana/g' AnyKernel3/anykernel.sh
+          sed -i 's/device.name3=toroplus/device.name3=joyeuse/g' AnyKernel3/anykernel.sh
+          sed -i 's/device.name4=tuna/device.name4=gram/g' AnyKernel3/anykernel.sh
+          sed -i 's/device.name5=/device.name5=miatoll/g' AnyKernel3/anykernel.sh
+          sed -i 's|BLOCK=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|BLOCK=auto;|g' AnyKernel3/anykernel.sh
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/ 2>/dev/null || cp out/arch/arm64/boot/Image.gz AnyKernel3/
+          cp out/arch/arm64/boot/dtbo.img AnyKernel3/ 2>/dev/null || true
+          find out/arch/arm64/boot/dts/qcom -name "*.dtb" -exec cat {} + > AnyKernel3/dtb 2>/dev/null || true
+          cd AnyKernel3 && zip -r9 ../Kinesis-MIUI14-Rumble-miatoll.zip * -x .git README.md *placeholder
+
+      - name: Upload AnyKernel3 Artifact
+        uses: actions/upload-artifact@v4
         with:
-          kernel-url: .
-          config: vendor/xiaomi/miatoll_defconfig
-          arch: arm64
-          aosp-clang: true
-          aosp-clang-version: "r383902"
-          aosp-gcc: true
-          android-version: "12"
-          extra-cmd: "LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip"
-          anykernel3: true
-          ccache: true
-          release: false
+          name: Kinesis-MIUI14-Rumble-miatoll
+          path: Kinesis-MIUI14-Rumble-miatoll.zip
