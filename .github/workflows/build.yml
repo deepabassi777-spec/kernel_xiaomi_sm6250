@@ -21,53 +21,89 @@ jobs:
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lz4 python3 python-is-python3 unzip wget zip zstd
+          sudo apt-get install -y bc bison build-essential ccache cpio curl flex git libelf-dev libssl-dev libncurses5-dev lz4 python3 python-is-python3 unzip wget zip zstd
 
-      - name: Download AOSP Clang and GCC Toolchains
+      - name: Download ZyC Clang 16 Toolchain
         run: |
-          mkdir -p $HOME/toolchains/clang $HOME/toolchains/gcc64 $HOME/toolchains/gcc32
-          wget -q https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android12-release/clang-r416183b.tar.gz -O clang.tar.gz
+          mkdir -p $HOME/toolchains/clang
+          curl -fSL "https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260807-release/Clang-16.0.6-20260807.tar.gz" -o clang.tar.gz
           tar -xzf clang.tar.gz -C $HOME/toolchains/clang
-          rm clang.tar.gz
-          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git $HOME/toolchains/gcc64
-          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git $HOME/toolchains/gcc32
+          rm -f clang.tar.gz
+          $HOME/toolchains/clang/bin/clang --version
 
       - name: Compile Kernel
         run: |
-          export PATH="$HOME/toolchains/clang/bin:$HOME/toolchains/gcc64/bin:$HOME/toolchains/gcc32/bin:$PATH"
+          export PATH="$HOME/toolchains/clang/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
           export KBUILD_BUILD_USER="manjinder"
           export KBUILD_BUILD_HOST="github-actions"
 
-          make O=out ARCH=arm64 vendor/xiaomi/miatoll_defconfig
-
-          make -j$(nproc --all) O=out ARCH=arm64 \
-            CC=clang \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-android- \
-            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
-            LD=ld.lld \
-            AR=llvm-ar \
-            NM=llvm-nm \
-            OBJCOPY=llvm-objcopy \
-            OBJDUMP=llvm-objdump \
+          MAKE_ARGS=(
+            O=out
+            ARCH=arm64
+            CC=clang
+            LLVM=1
+            LLVM_IAS=1
+            LD=ld.lld
+            AR=llvm-ar
+            NM=llvm-nm
+            OBJCOPY=llvm-objcopy
+            OBJDUMP=llvm-objdump
             STRIP=llvm-strip
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+            CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
+          )
+
+          make "${MAKE_ARGS[@]}" vendor/xiaomi/miatoll_defconfig
+          make -j$(nproc --all) "${MAKE_ARGS[@]}" 2>&1 | tee build.log
+
+      - name: Show Exact Error on Failure
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            echo "=== LAST 40 LINES OF BUILD LOG ==="
+            tail -n 40 build.log
+            ERR=$(grep -iE "error:|fatal error:|undefined reference|No rule to make" build.log | tail -n 8 | tr '\n' ' ')
+            echo "::error::${ERR:-Build failed - open Compile Kernel step log}"
+          fi
 
       - name: Package AnyKernel3 Zip
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name1=maguro/device.name1=excalibur/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name2=toro/device.name2=curtana/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name3=toroplus/device.name3=joyeuse/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name4=tuna/device.name4=gram/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name5=/device.name5=miatoll/g' AnyKernel3/anykernel.sh
-          sed -i 's|BLOCK=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|BLOCK=auto;|g' AnyKernel3/anykernel.sh
-          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/ 2>/dev/null || cp out/arch/arm64/boot/Image.gz AnyKernel3/
-          cp out/arch/arm64/boot/dtbo.img AnyKernel3/ 2>/dev/null || true
-          find out/arch/arm64/boot/dts/qcom -name "*.dtb" -exec cat {} + > AnyKernel3/dtb 2>/dev/null || true
+          sed -i 's/device.name1=.*/device.name1=excalibur/g' AnyKernel3/anykernel.sh
+          sed -i 's/device.name2=.*/device.name2=curtana/g' AnyKernel3/anykernel.sh
+          sed -i 's/device.name3=.*/device.name3=joyeuse/g' AnyKernel3/anykernel.sh
+          sed -i 's/device.name4=.*/device.name4=gram/g' AnyKernel3/anykernel.sh
+          sed -i 's/device.name5=.*/device.name5=miatoll/g' AnyKernel3/anykernel.sh
+          sed -i 's|^block=.*|block=auto;|g' AnyKernel3/anykernel.sh
+          sed -i 's|^is_slot_device=.*|is_slot_device=0;|g' AnyKernel3/anykernel.sh
+
+          if [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
+            cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          elif [ -f out/arch/arm64/boot/Image.gz ]; then
+            cp out/arch/arm64/boot/Image.gz AnyKernel3/
+          elif [ -f out/arch/arm64/boot/Image ]; then
+            cp out/arch/arm64/boot/Image AnyKernel3/
+          else
+            echo "::error::Kernel image not found in out/arch/arm64/boot/"
+            ls -la out/arch/arm64/boot/
+            exit 1
+          fi
+
+          if [ -f out/arch/arm64/boot/dtbo.img ]; then
+            cp out/arch/arm64/boot/dtbo.img AnyKernel3/
+          fi
+
+          if [ -f out/arch/arm64/boot/dtb.img ]; then
+            cp out/arch/arm64/boot/dtb.img AnyKernel3/dtb
+          elif [ -d out/arch/arm64/boot/dts/qcom ]; then
+            find out/arch/arm64/boot/dts/qcom -name "*.dtb" -exec cat {} + > AnyKernel3/dtb
+          fi
+
           cd AnyKernel3 && zip -r9 ../Kinesis-MIUI14-Rumble-miatoll.zip * -x .git README.md *placeholder
 
       - name: Upload AnyKernel3 Artifact
