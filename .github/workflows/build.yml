@@ -25,9 +25,10 @@ jobs:
           config: vendor/xiaomi/miatoll_defconfig
           arch: arm64
           aosp-clang: true
-          aosp-clang-version: "r416183b"
+          aosp-clang-version: "r383902"
           aosp-gcc: true
           android-version: "12"
+          extra-cmd: "LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip"
           anykernel3: true
           ccache: true
           release: false
