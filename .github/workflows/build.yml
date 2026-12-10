@@ -57,6 +57,7 @@ jobs:
           )
 
           make "${MAKE_ARGS[@]}" vendor/xiaomi/miatoll_defconfig
+          grep -E "INPUT_FF_MEMLESS|JOYSTICK_XPAD|SONY_FF|HID_FF|USB_HID" out/.config || true
           make -j$(nproc --all) "${MAKE_ARGS[@]}" 2>&1 | tee build.log
 
       - name: Show Exact Error on Failure
