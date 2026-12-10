@@ -1,0 +1,33 @@
+name: Build Miatoll MIUI 14 Kernel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-kernel:
+    name: Build Kernel (AnyKernel3)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Build Kernel with dabao1955 Action
+        uses: dabao1955/kernel_build_action@main
+        with:
+          kernel-url: .
+          config: vendor/xiaomi/miatoll_defconfig
+          arch: arm64
+          aosp-clang: true
+          aosp-clang-version: "r416183b"
+          aosp-gcc: true
+          android-version: "12"
+          anykernel3: true
+          ccache: true
+          release: false
