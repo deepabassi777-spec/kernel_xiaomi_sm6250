@@ -69,39 +69,56 @@ jobs:
             echo "::error::${ERR:-Build failed - open Compile Kernel step log}"
           fi
 
-      - name: Package AnyKernel3 Zip
+      - name: Package AnyKernel3 Zip (Kernel Only)
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
-          rm -rf AnyKernel3/.git AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
-          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name1=.*/device.name1=excalibur/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name2=.*/device.name2=curtana/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name3=.*/device.name3=joyeuse/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name4=.*/device.name4=gram/g' AnyKernel3/anykernel.sh
-          sed -i 's/device.name5=.*/device.name5=miatoll/g' AnyKernel3/anykernel.sh
-          sed -i 's|^block=.*|block=auto;|g' AnyKernel3/anykernel.sh
-          sed -i 's|^is_slot_device=.*|is_slot_device=0;|g' AnyKernel3/anykernel.sh
+          rm -rf AnyKernel3/.git AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk AnyKernel3/anykernel.sh
+          cat << 'EOF' > AnyKernel3/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
 
-          if [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
-            cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
-          elif [ -f out/arch/arm64/boot/Image.gz ]; then
+          properties() { '
+          kernel.string=Kinesis MIUI14 Rumble by manjinder
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=excalibur
+          device.name2=curtana
+          device.name3=joyeuse
+          device.name4=gram
+          device.name5=miatoll
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+
+          boot_attributes() {
+          set_perm_recursive 0 0 755 644 $RAMDISK/*;
+          set_perm_recursive 0 0 750 750 $RAMDISK/init* $RAMDISK/sbin;
+          } # end attributes
+
+          BLOCK=auto;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          split_boot;
+          flash_boot;
+          EOF
+          chmod 755 AnyKernel3/anykernel.sh
+
+          if [ -f out/arch/arm64/boot/Image.gz ]; then
             cp out/arch/arm64/boot/Image.gz AnyKernel3/
           elif [ -f out/arch/arm64/boot/Image ]; then
             cp out/arch/arm64/boot/Image AnyKernel3/
           else
-            echo "::error::Kernel image not found in out/arch/arm64/boot/"
+            echo "::error::Kernel Image.gz not found in out/arch/arm64/boot/"
             ls -la out/arch/arm64/boot/
             exit 1
-          fi
-
-          if [ -f out/arch/arm64/boot/dtbo.img ]; then
-            cp out/arch/arm64/boot/dtbo.img AnyKernel3/
-          fi
-
-          if [ -f out/arch/arm64/boot/dtb.img ]; then
-            cp out/arch/arm64/boot/dtb.img AnyKernel3/dtb
-          elif [ -d out/arch/arm64/boot/dts/qcom ]; then
-            find out/arch/arm64/boot/dts/qcom -name "*.dtb" -exec cat {} + > AnyKernel3/dtb
           fi
 
           cd AnyKernel3 && zip -r9 ../Kinesis-MIUI14-Rumble-miatoll.zip * -x .git README.md *placeholder
